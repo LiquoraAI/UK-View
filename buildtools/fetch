@@ -1,0 +1,17 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+valid() { [ -f "$2" ] && echo "$1  $2" | shasum -a 256 -c - >/dev/null 2>&1; }
+while read -r digest name url; do
+  if ! valid "$digest" "$name"; then
+    echo "Fetching $name"
+    curl --retry 3 -fsSL --max-time 240 "$url" -o "$name.part"
+    valid "$digest" "$name.part" || { echo "Checksum mismatch: $name" >&2; exit 1; }
+    mv "$name.part" "$name"
+  fi
+  case "$name" in
+    android.zip) unzip -p "$name" '*/android.jar' > android.jar ;;
+    aapt.jar) unzip -p "$name" aapt2 > aapt2 && chmod +x aapt2 ;;
+    *.aar) unzip -p "$name" classes.jar > "${name%.aar}.jar" ;;
+  esac
+done < dependencies.lock

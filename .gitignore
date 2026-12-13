@@ -1,0 +1,16 @@
+.DS_Store
+out/
+buildtools/*
+!buildtools/fetch
+*.apk
+*.p12
+*.pass
+*.jks
+.signing-dir
+!buildtools/dependencies.lock
+__pycache__/
+*.pyc
+*.log
+local.properties
+.env*
+releases/
