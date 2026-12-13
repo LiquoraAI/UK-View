@@ -1,6 +1,14 @@
 # UK View 1.2
 
+[**在 Android 电视上试用**](#从源码构建)　·　[反馈问题](https://github.com/LiquoraAI/UK-View/issues/new)
+
 为 Android 9 及以上电视制作的个人播放器，包名为 `tv.local.ukview`。使用 Media3 的 DASH 播放器，直接读取 BBC 网站的节目、播放清单和可用英文字幕。此客户端由个人独立制作，与 BBC 无隶属关系。使用时须符合 BBC 的地区、电视许可和相关服务条款。没有账号同步、下载、字幕翻译或 VPN 自动连接功能。
+
+![UK View 首页的热门点播和直播频道](docs/screenshots/home.png)
+
+播放时按确定键打开控制栏，可以切换字幕、调整画质或收藏节目。
+
+![UK View 直播字幕与画质控制栏](docs/screenshots/captions.png)
 
 ## 遥控器
 
