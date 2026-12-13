@@ -68,11 +68,81 @@ public class Home extends Activity {
   FrameLayout lay=new FrameLayout(this);video=new SurfaceView(this);video.setVisibility(View.GONE);
   lay.addView(video,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));screen=new Stage();lay.addView(screen);setContentView(lay);
   immersive();popular=store.load("popular");mainTab(0);if(lists.size()>0)row=0;
-  refresh();ui.post(tick);
+  ui.post(tick);
+ }
+ // Use only the saved profile name. Cisco owns authentication and all prompts.
+ static final String CISCO="com.cisco.anyconnect.vpn.android.avf";
+ boolean connecting,visible,initial=true;
+ long deadline;
+ boolean vpnUp(){
+  android.net.ConnectivityManager cm=getSystemService(android.net.ConnectivityManager.class);
+  for(android.net.Network n:cm.getAllNetworks()){
+   android.net.NetworkCapabilities c=cm.getNetworkCapabilities(n);
+   if(c!=null&&c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN))return true;
+  }
+  return false;
+ }
+ public void onStart(){
+  super.onStart();visible=true;
+  if(!connecting)beginVpn();
+ }
+ void beginVpn(){
+  String name=store.p.getString("vpnProfile","").trim();
+  if(name.isEmpty()||vpnUp()){
+   if(initial)refresh();initial=false;return;
+  }
+  initial=false;
+  connecting=true;deadline=SystemClock.elapsedRealtime()+90000;
+  try{
+   Uri target=new Uri.Builder().scheme("anyconnect").authority("connect").path("/")
+     .appendQueryParameter("name",name).build();
+   VpnLogin.arm(store.p,name);
+   startActivity(new Intent(Intent.ACTION_VIEW,target).setPackage(CISCO));
+   ui.postDelayed(checkVpn,900);
+  }catch(ActivityNotFoundException|SecurityException ex){
+   connecting=false;VpnLogin.stopLogin();note("无法打开 Cisco Secure Client");refresh();
+  }
+ }
+ final Runnable checkVpn=new Runnable(){
+  public void run(){
+   if(!connecting||destroyed)return;
+   if(vpnUp()){
+    connecting=false;VpnLogin.stopLogin();
+    if(!visible)startActivity(new Intent(Home.this,Home.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+    note("VPN 已连接");refresh();
+   }else if(SystemClock.elapsedRealtime()>=deadline){
+    connecting=false;VpnLogin.stopLogin();if(visible)note("VPN 未连接，请检查 Cisco");
+   }else ui.postDelayed(this,750);
+  }
+ };
+ void configureVpn(){
+  EditText field=new EditText(this);field.setSingleLine();
+  field.setText(store.p.getString("vpnProfile",""));field.setHint("Cisco 里保存的连接名称");field.selectAll();
+  EditText pass=new EditText(this);pass.setSingleLine();pass.setSaveEnabled(false);
+  pass.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+  pass.setInputType(129);pass.setHint(VpnLogin.saved(store.p)?"密码已加密保存，留空保留":"可选密码（仅用于 Cisco 登录辅助）");
+  LinearLayout fields=new LinearLayout(this);fields.setOrientation(1);fields.addView(field);fields.addView(pass);
+  AlertDialog dialog=new AlertDialog.Builder(this).setTitle("启动时连接 AnyConnect").setView(fields)
+   .setMessage("上方填写连接名称。密码仅保存在本机，关闭自动连接会清除密码。")
+   .setNegativeButton("取消",null)
+   .setNeutralButton("关闭自动连接",(d,w)->{VpnLogin.clear(store.p);store.p.edit().remove("vpnProfile").apply();connecting=false;VpnLogin.stopLogin();note("自动连接已关闭");})
+   .setPositiveButton("保存",(d,w)->{
+    String name=field.getText().toString().trim();
+    String value=pass.getText().toString();pass.setText("");
+    if(!value.isEmpty()&&!name.isEmpty()){
+     try{VpnLogin.save(store.p,name,value);note("已加密保存");}
+     catch(Exception e){note("密码保存失败");}
+     return;
+    }
+    if(!name.equals(store.p.getString("vpnProfile","")))VpnLogin.clear(store.p);
+    store.p.edit().putString("vpnProfile",name).apply();
+    note(name.isEmpty()?"自动连接已关闭":"已保存，下次启动时生效");
+   }).create();
+  dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);dialog.show();
  }
  void immersive(){getWindow().getDecorView().setSystemUiVisibility(5894);}
  public void onWindowFocusChanged(boolean has){super.onWindowFocusChanged(has);if(has)immersive();}
- public void onStop(){if(playing)closePlayer();super.onStop();}
+ public void onStop(){visible=false;if(playing)closePlayer();super.onStop();}
  public void onDestroy(){destroyed=true;ui.removeCallbacksAndMessages(null);net.shutdownNow();textPool.shutdownNow();store.images.shutdownNow();super.onDestroy();}
  void draw(){if(!destroyed)screen.postInvalidateOnAnimation();}
  void note(String msg){notice=msg;ui.removeCallbacks(clear);ui.postDelayed(clear,2750);draw();}
@@ -299,6 +369,7 @@ public class Home extends Activity {
   }
   if(!waiting.isEmpty())return true;
   if(row<0){
+   if(k==82){configureVpn();return true;}
    if(left||right){int t=Math.max(0,Math.min(3,tab+(right?1:-1)));if(t!=tab){mainTab(t);if(t==0&&popular.isEmpty())refresh();}}
    if(ok&&tab==2){search();return true;}
    if(ok&&tab==0&&popular.isEmpty())refresh();
@@ -405,7 +476,7 @@ public class Home extends Activity {
    font(29,0xffcdccd6,false);int y=364;for(String line:wrap(x.info,818,2)){c.drawText(line,81,y,p);y+=39;}
    rect(80,432,215,63,32,row>=0?PINK:0xff34333d);triangle(107,463,12,WHITE);
    text(row<0?"浏览节目":x.live()?"观看直播":x.series()?"查看分集":store.p.getLong("at"+x.id,0)>30000?"继续观看":"立即播放",141,475,29,WHITE,true,144);
-   text("确定键打开    ·    菜单键收藏",321,473,25,GREY,false,530);
+   text(row<0?"菜单键设置 VPN":"确定键打开    ·    菜单键收藏",321,473,25,GREY,false,530);
   }
   void rail(int r,int y){
    List<Item>a=lists.get(r);boolean active=row==r;

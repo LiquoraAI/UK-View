@@ -1,0 +1,6 @@
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+ android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
+ android:packageNames="com.cisco.anyconnect.vpn.android.avf"
+ android:accessibilityFlags="flagReportViewIds"
+ android:accessibilityFeedbackType="feedbackGeneric"
+ android:notificationTimeout="80" android:canRetrieveWindowContent="true"/>
