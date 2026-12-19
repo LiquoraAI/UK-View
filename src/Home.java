@@ -43,7 +43,10 @@ public class Home extends Activity {
   }
  }
  Store store; Stage screen; SurfaceView video; ExoPlayer player;
- final String[] nav={"首页","直播","搜索","我的"};
+ final String[] nav={"首页","直播","搜索","我的","分类","A–Z"};
+ final int[] order={0,4,5,1,2,3};
+ Catalog.Rows featured=new Catalog.Rows();
+ void append(Catalog.Rows rows){for(String title:rows.keySet())add(title,rows.get(title));}
  final String[] controls={"暂停","字幕","画质","收藏","退出播放"};
  final int[] limits={0,396,540,720,1080,2160};
  final String[] qualities={"自动","流畅 396p","标清 540p","高清 720p","全高清 1080p","超高清 4K"};
@@ -148,15 +151,28 @@ public class Home extends Activity {
  void note(String msg){notice=msg;ui.removeCallbacks(clear);ui.postDelayed(clear,2750);draw();}
  void refresh(){
   if(loading)return;loading=true;
+  net.execute(()->{try{Catalog.countLetters(page("a-z/0-9"));}catch(Exception ignored){}});
+  net.execute(()->{
+   try{
+    Catalog.Rows rows=Catalog.sections(page(""));
+    ui.post(()->{
+     if(destroyed||rows.isEmpty())return;
+     featured=rows;
+     if(tab==0&&stack.isEmpty()&&!playing&&waiting.isEmpty()){
+      int r=row;Item old=selected();mainTab(0);if(r>=0&&old!=null)locate(old);
+     }
+    });
+   }catch(Exception ignored){}
+  });
   net.execute(()->{
    try{
     ArrayList<Item> fresh=items("group/most-popular");if(fresh.isEmpty())throw new Exception();
     ui.post(()->{loading=false;store.save("popular",fresh);
      boolean wasEmpty=popular.isEmpty();popular=fresh;
-     if(tab==0&&stack.isEmpty()&&label.isEmpty()&&!playing){
+     if(!destroyed&&tab==0&&stack.isEmpty()&&label.isEmpty()&&!playing&&waiting.isEmpty()){
       Item old=selected();int r=row;mainTab(0);
       if(r<0)row=-1;
-      else if(!wasEmpty&&old!=null)locate(old);else row=0;
+      else if(old!=null&&!wasEmpty)locate(old);else row=0;
       draw();
      }
     });
@@ -171,10 +187,15 @@ public class Home extends Activity {
  void mainTab(int t){
   req++;tab=t;stack.clear();row=-1;col=0;label="";listError="";waiting="";lists=new ArrayList<>();rowNames=new String[0];
   if(t==0){
-   add("热门点播",popular);add("直播频道",channels);
-   add("最近观看",store.load("history"));
-  }else if(t==1)add("直播频道",channels);
-  else if(t==2)add("搜索  ·  "+query,results);
+   add("热门点播",popular);ArrayList<Item> links=new ArrayList<>();
+   for(List<Item> group:Catalog.directory(false).values())links.addAll(group);
+   add("节目分类",links);add("直播频道",channels);
+   add("最近观看",store.load("history"));append(featured);
+  }else if(t>=4)append(Catalog.directory(t==5));
+  else if(t==1)add("直播频道",channels);
+  else if(t==2){
+   Catalog.Rows found=new Catalog.Rows();found.split("搜索  ·  "+query,results,20);append(found);
+  }
   else{add("我的收藏",store.load("stars"));add("最近观看",store.load("history"));}
   draw();
  }
@@ -200,11 +221,11 @@ public class Home extends Activity {
   waiting=series==null?"正在搜索  "+q:"正在加载  "+series.name;draw();
   net.execute(()->{
    try{
-    ArrayList<Item> data=items(series==null?"search?q="+URLEncoder.encode(q,"UTF-8"):(series.kind.equals("group")?"group/":"episodes/")+series.id);
-    ui.post(()->{if(n!=req)return;waiting="";
-     if(data.isEmpty()){note("没有找到可播放的节目");return;}
-     if(series==null){results=data;mainTab(2);}else{
-      stack.push(new Place());lists=new ArrayList<>();rowNames=new String[0];label=series.name;add(label+"  ·  节目列表",data);
+    Catalog.Rows found=series==null?Catalog.search(q,Bbc::page):Catalog.open(series,Bbc::page);
+    ui.post(()->{if(n!=req||destroyed)return;waiting="";
+     if(found.isEmpty()){note("当前没有节目，请换个分类或字母");return;}
+     if(series==null){results=found.values().iterator().next();mainTab(2);}else{
+      stack.push(new Place());lists=new ArrayList<>();rowNames=new String[0];label=series.name;append(found);
      }
      row=0;col=0;draw();
     });
@@ -326,7 +347,7 @@ public class Home extends Activity {
  void closePlayer(){
   remember();seq++;stopEngine();playing=false;caption="";notice="";error="";bar=false;
   getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-  if(tab==3){mainTab(3);if(!lists.isEmpty())row=0;}
+  if(tab==3&&stack.isEmpty()){mainTab(3);if(!lists.isEmpty())row=0;}
   else if(tab==0&&stack.isEmpty()){int r=row;Item x=selected();mainTab(0);if(r>=0&&x!=null)locate(x);}
   draw();
  }
@@ -370,7 +391,7 @@ public class Home extends Activity {
   if(!waiting.isEmpty())return true;
   if(row<0){
    if(k==82){configureVpn();return true;}
-   if(left||right){int t=Math.max(0,Math.min(3,tab+(right?1:-1)));if(t!=tab){mainTab(t);if(t==0&&popular.isEmpty())refresh();}}
+   if(left||right){int pos=0;while(order[pos]!=tab)pos++;int t=order[Math.max(0,Math.min(order.length-1,pos+(right?1:-1)))];if(t!=tab){mainTab(t);if(t==0&&popular.isEmpty())refresh();}}
    if(ok&&tab==2){search();return true;}
    if(ok&&tab==0&&popular.isEmpty())refresh();
    if((ok||down)&&!lists.isEmpty()){row=0;col=0;}else if(down&&tab==2)search();return true;
@@ -449,8 +470,8 @@ public class Home extends Activity {
   }
   void head(){
    text("UK",76,78,45,WHITE,true,80);triangle(147,61,18,PINK);text("VIEW",186,78,44,WHITE,true,154);
-   for(int i=0;i<4;i++){
-    int x=542+177*i;
+   for(int j=0;j<order.length;j++){
+    int i=order[j],x=460+200*j;
     if(i==tab&&row<0)rect(x-69,29,138,65,32,PINK);
     center(nav[i],x,73,33,i==tab?WHITE:0xffcac9d4,i==tab,138);
     if(i==tab&&row>=0)rect(x-22,92,44,5,3,PINK);
@@ -469,13 +490,13 @@ public class Home extends Activity {
    grad(0,0,1920,218,true,0xd90d0c13,0x000d0c13);
    grad(0,350,1920,267,true,0x000d0c13,0xc70d0c13,BG);rect(0,615,1920,465,0,BG);
    rect(80,154,7,26,2,PINK);
-   text(x.live()?"正在直播    /    LIVE":x.series()?"系列节目    /    SERIES":"精选点播    /    ON DEMAND",102,177,25,PINK,true,760);
+   text(x.live()?"正在直播    /    LIVE":x.kind.equals("browse")?"分类    /    COLLECTIONS":x.kind.equals("az")?"节目索引    /    A–Z":x.series()?"系列节目    /    SERIES":"精选点播    /    ON DEMAND",102,177,25,PINK,true,760);
    int size=77;font(size,WHITE,true);if(p.measureText(x.name)>875)size=57;
    text(x.name,75,265,size,WHITE,true,920);
    text(x.sub.isEmpty()?"BBC iPlayer":x.sub,81,316,31,WHITE,false,836);
    font(29,0xffcdccd6,false);int y=364;for(String line:wrap(x.info,818,2)){c.drawText(line,81,y,p);y+=39;}
    rect(80,432,215,63,32,row>=0?PINK:0xff34333d);triangle(107,463,12,WHITE);
-   text(row<0?"浏览节目":x.live()?"观看直播":x.series()?"查看分集":store.p.getLong("at"+x.id,0)>30000?"继续观看":"立即播放",141,475,29,WHITE,true,144);
+   text(row<0?"浏览节目":x.live()?"观看直播":x.kind.equals("browse")||x.kind.equals("az")?"浏览节目":x.series()?"查看分集":store.p.getLong("at"+x.id,0)>30000?"继续观看":"立即播放",141,475,29,WHITE,true,144);
    text(row<0?"菜单键设置 VPN":"确定键打开    ·    菜单键收藏",321,473,25,GREY,false,530);
   }
   void rail(int r,int y){
@@ -492,11 +513,14 @@ public class Home extends Activity {
      rect(l+15,t+14,11,11,6,PINK);text("LIVE",l+34,t+28,20,WHITE,true,64);
     }else{
      grad(l,t,w,h,false,0xff282637,0xff423047,0xff272237);
-     Bitmap b=store.photo(x.img,false,this::postInvalidate);if(b!=null)photo(b,l,t,w,h);
-     else center(x.name,l+w/2,t+101,23,0xffded8e0,true,w-30);
+     Bitmap b=x.kind.equals("season")?null:store.photo(x.img,false,this::postInvalidate);if(b!=null)photo(b,l,t,w,h);
+     else if(x.kind.equals("az")||x.kind.equals("browse")||x.kind.equals("season")){
+      int tint=colors[i%colors.length];grad(l,t,w,h,true,tint,0xff191728);
+      center(x.name,l+w/2,t+109,x.kind.equals("az")?66:34,WHITE,true,w-24);
+     }else center(x.name,l+w/2,t+101,23,0xffded8e0,true,w-30);
      if(store.p.getLong("at"+x.id,0)>30000){rect(l,t+h-6,w,6,0,0x99000000);rect(l,t+h-6,Math.min(1,store.p.getLong("at"+x.id,0)/(float)Math.max(1,store.p.getLong("dur"+x.id,3600000)))*w,6,0,PINK);}
     }
-    c.restore();if(!x.live())text(!label.isEmpty()&&!x.sub.isEmpty()?x.sub:x.name,l,t+h+42,27,f?WHITE:0xffceccd4,f,w);
+    c.restore();if(!x.live())text(!label.isEmpty()&&!x.sub.isEmpty()&&x.kind.equals("episode")&&x.name.equals(a.get(0).name)&&a.size()>1&&a.get(1).name.equals(x.name)?x.sub:x.name,l,t+h+42,27,f?WHITE:0xffceccd4,f,w);
    }
   }
   void home(){

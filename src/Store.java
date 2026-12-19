@@ -29,6 +29,18 @@ final class Store {
   if(key.equals("history")&&a.size()>40)a.remove(a.size()-1);
   save(key,a);
  }
+ private final java.util.concurrent.atomic.AtomicInteger writes=new java.util.concurrent.atomic.AtomicInteger();
+ private void trimArt(){
+  File[] files=dir.listFiles((parent,name)->name.matches("art[0-9a-f]{1,8}"));
+  if(files==null)return;
+  long total=0;for(File file:files)total+=file.length();
+  if(total<=128L*1024*1024)return;
+  Arrays.sort(files,Comparator.comparingLong(File::lastModified));
+  for(File file:files){
+   long bytes=file.length();if(file.delete())total-=bytes;
+   if(total<=112L*1024*1024)break;
+  }
+ }
  Bitmap photo(String link,boolean large,Runnable done){
   if(link.isEmpty())return null;
   String url=link.replace("{recipe}",large?"832x468":"384x216");
@@ -42,7 +54,10 @@ final class Store {
     Bitmap pic=BitmapFactory.decodeByteArray(bytes,0,bytes.length);
     if(pic!=null){
      ram.put(url,pic);
-     if(!f.exists())try(FileOutputStream out=new FileOutputStream(f)){out.write(bytes);}
+     if(!f.exists()){
+      try(FileOutputStream out=new FileOutputStream(f)){out.write(bytes);}
+      if(writes.getAndIncrement()%64==0)trimArt();
+     }
      done.run();
     }else f.delete();
     busy.remove(url);

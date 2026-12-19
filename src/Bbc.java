@@ -4,7 +4,7 @@ import java.io.*;
 import java.net.*;
 import java.util.*;
 import java.util.concurrent.*;
-import android.util.Log;
+
 
 final class Bbc {
  static final String SITE="https://www.bbc.co.uk/iplayer/";
@@ -14,7 +14,7 @@ final class Bbc {
    this.id=id;this.name=name;this.sub=sub;this.info=info;this.img=img;this.kind=kind;
   }
   boolean live(){return kind.equals("live");}
-  boolean series(){return kind.equals("programme")||kind.equals("group");}
+  boolean series(){return kind.equals("browse")||kind.equals("az")||kind.equals("season")|| kind.equals("programme")||kind.equals("group");}
   JSONArray data(){return new JSONArray().put(id).put(name).put(sub).put(info).put(img).put(kind);}
   static Item from(JSONArray a){return new Item(a.optString(0),a.optString(1),a.optString(2),a.optString(3),a.optString(4),a.optString(5));}
  }
@@ -45,6 +45,14 @@ final class Bbc {
  }
  static JSONObject page(String suffix)throws Exception{
   String s=new String(get(SITE+suffix),"UTF-8");
+  return parse(s);
+ }
+ static JSONObject parse(String s)throws Exception{
+  int start=s.indexOf("window.__INITIAL_DATA__=");
+  if(start>=0){
+   Object data=new JSONTokener(s.substring(start+"window.__INITIAL_DATA__=".length())).nextValue();
+   return data instanceof JSONObject?(JSONObject)data:new JSONObject((String)data);
+  }
   int i=s.indexOf("window.__IPLAYER_REDUX_STATE__");
   if(i>=0)i=s.indexOf('{',i);
   else{ i=s.indexOf("window.mediatorDefer=page(");if(i>=0)i=s.indexOf('{',i);}
@@ -54,8 +62,10 @@ final class Bbc {
   return d;
  }
  static ArrayList<Item> items(String path)throws Exception{
-  JSONObject e=page(path).getJSONObject("entities");
-  JSONArray a=e.optJSONArray("elements");if(a==null)a=e.optJSONArray("results");
+  return entries(page(path).getJSONObject("entities"));
+ }
+ static ArrayList<Item> entries(JSONObject e)throws Exception{
+  JSONArray a=e.optJSONArray("elements");if(a==null)a=e.optJSONArray("entities");if(a==null)a=e.optJSONArray("results");
   ArrayList<Item> list=new ArrayList<>();if(a==null)return list;
   for(int i=0;i<a.length();i++){
    JSONObject x=a.optJSONObject(i);if(x==null)continue;
