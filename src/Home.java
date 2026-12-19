@@ -244,7 +244,7 @@ public class Home extends Activity {
  long resumeAt;
  void play(Item it,boolean resume){
   remember();stopEngine();int n=++seq;
-  playing=true;playingItem=it;route=0;stream=null;bar=false;choice=0;option=-1;ended=false;
+  seekDirection=0;playing=true;playingItem=it;route=0;stream=null;bar=false;choice=0;option=-1;ended=false;
   ready=false;hasText=false;caption="";notice="";error="";state="正在获取节目";started=SystemClock.elapsedRealtime();
   resumeAt=resume?store.p.getLong("at"+it.id,0):0;
   getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);draw();
@@ -357,8 +357,12 @@ public class Home extends Activity {
   int p=channels.indexOf(playingItem);if(p<0)for(int i=0;i<channels.size();i++)if(channels.get(i).id.equals(playingItem.id))p=i;
   Item it=channels.get((p+dir+channels.size())%channels.size());play(it,false);if(tab==1||tab==0)locate(it);
  }
+ long lastSeek;int seekDirection;
  void seek(int s){if(player==null||playingItem.live())return;
-  long t=Math.max(0,player.getCurrentPosition()+s*1000L);if(player.getDuration()>0)t=Math.min(t,player.getDuration()-1000);
+  long now=SystemClock.elapsedRealtime();
+  if(s==seekDirection&&now-lastSeek<650)return;
+  lastSeek=now;seekDirection=s;
+  long t=Math.max(0,player.getCurrentPosition()+s*1000L);if(player.getDuration()>0)t=Math.min(t,Math.max(0,player.getDuration()-1000));
   player.seekTo(t);note((s>0?"＋":"−")+Math.abs(s)+" 秒    "+time(t));}
  boolean keys(int k){
   boolean ok=k==23||k==66||k==160,back=k==4||k==111,left=k==21,right=k==22,up=k==19,down=k==20;
@@ -381,7 +385,7 @@ public class Home extends Activity {
     return true;
    }
    if(playingItem.live()&&(up||down)){channel(up?1:-1);return true;}
-   if((left||right)&&!playingItem.live()){seek(right?15:-15);return true;}
+   if((left||right)&&!playingItem.live()){seek(right?10:-10);return true;}
    if(ok||up||down||left||right){bar=true;choice=0;timer();}return true;
   }
   if(back){
@@ -554,7 +558,7 @@ public class Home extends Activity {
    if(!bar)return;
    grad(0,0,1920,250,true,0xe5090810,0x00090810);grad(0,735,1920,345,true,0x00090810,0xe5090810,0xff090810);
    text(playingItem.name,78,95,46,WHITE,true,1190);
-   text(playingItem.live()?"直播    ·    上下键切台":"点播    ·    左右键快进 / 后退 15 秒",80,149,28,0xffd6d4e0,false,1230);
+   text(playingItem.live()?"直播    ·    上下键切台":"点播    ·    左右键快进 / 后退 10 秒",80,149,28,0xffd6d4e0,false,1230);
    Format vf=player==null?null:player.getVideoFormat();
    if(vf!=null&&vf.height>0)center(vf.height+"p   "+(vf.frameRate>0?Math.round(vf.frameRate)+" fps":""),1700,89,29,WHITE,true,320);
    if(player!=null&&!playingItem.live()&&player.getDuration()>0){
